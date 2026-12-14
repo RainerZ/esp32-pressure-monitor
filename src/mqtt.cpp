@@ -10,6 +10,10 @@
 #include <freertos/task.h>
 #include <stdarg.h>
 
+#ifdef OPTION_XCP
+#include "xcp.h"
+#endif
+
 #ifdef OPTION_MQTT_DISCOVERY
 #include "mqtt_discovery.h"
 #endif
@@ -128,6 +132,14 @@ static void mqttPublishTask(void *parameter)
                     if (mqttClient.publish(MQTT_TOPIC, pendingRequest.payload))
                     {
                         publishPending = false;
+#ifdef OPTION_XCP
+                        {
+                            static uint32_t counter = 0;
+                            counter++;
+                            XCP_COMMENT(counter, "MQTT publish counter");
+                            DaqCreateAndTriggerEventCapture(mqttTask, counter);
+                        }
+#endif
                     }
                     else
                     {

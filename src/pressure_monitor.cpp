@@ -14,7 +14,10 @@
 #include "task.h"
 
 #include "pressure_monitor.h"
-#include "xcp.h" // NOP when !defined(OPTION_XCP)
+
+#ifdef OPTION_XCP
+#include "xcp.h"
+#endif
 
 #ifdef OPTION_DISPLAY
 #include "display.h"
@@ -174,28 +177,19 @@ static void fastTask(void *parameter)
 {
     (void)parameter;
 
-    // Volatile keeps the local measurement variables visible in optimized builds.
-    // The offline A2L generator can discover it in the ELF file and associate it to the task's DAQ event.
-
-    volatile uint16_t counter = 0;
-    volatile uint32_t fastTaskOverruns = 0;
+    uint16_t counter = 0;
+    uint32_t overruns = 0;
 
 #ifdef OPTION_ANALOG
-    volatile float pressure_sensor_voltage = NAN;
+    float pressure_sensor_voltage = NAN;
     XCP_COMMENT(pressure_sensor_voltage, "Raw pressure sensor shunt voltage measured on ADS1115 AIN1");
     XCP_UNIT(pressure_sensor_voltage, "V");
 
-    volatile float pressure_raw = 0.0f;
+    float pressure_raw = 0.0f;
     XCP_COMMENT(pressure_raw, "Calibrated pressure unfiltered");
     XCP_UNIT(pressure_raw, "bar");
 #endif
-
     printf("fastTask started\n");
-
-    // Create a DAQ event named 'fastTask'
-#ifdef OPTION_XCP
-    DaqCreateEvent(fastTask);
-#endif
 
     TickType_t lastWakeTime = xTaskGetTickCount();
     for (;;)
@@ -251,9 +245,10 @@ static void fastTask(void *parameter)
             }
         }
 
-        // Trigger the DAQ event 'fastTask'
+        // Create the DAQ event 'fastTask'
+        // Trigger the DAQ event 'fastTask' and capture the variable (works for stack, no volatile needed)
 #ifdef OPTION_XCP
-        DaqTriggerEvent(fastTask);
+        DaqCreateAndTriggerEventCapture(fastTask, pressure_sensor_voltage, overruns, counter);
 #endif
 
 #ifdef OPTION_IO
@@ -264,7 +259,7 @@ static void fastTask(void *parameter)
         const BaseType_t delayed = xTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(period_ms));
         if (delayed == pdFALSE)
         {
-            fastTaskOverruns++;
+            overruns = overruns + 1;
         }
     }
 }
@@ -278,7 +273,7 @@ static void slowTask(void *parameter)
     // The offline A2L generator can discover it in the ELF file and associate it to the task's DAQ event.
 
     volatile uint16_t counter = 0;
-    volatile uint32_t slowTaskOverruns = 0;
+    volatile uint32_t overruns = 0;
 
     // Temperature measurment values
 #ifdef OPTION_TEMPERATUR
@@ -396,7 +391,7 @@ static void slowTask(void *parameter)
         const BaseType_t delayed = xTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(period_ms));
         if (delayed == pdFALSE)
         {
-            slowTaskOverruns++;
+            overruns = overruns + 1;
         }
     }
 }

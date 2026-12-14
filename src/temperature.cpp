@@ -32,6 +32,10 @@
 #include <math.h>
 #include <string.h>
 
+#ifdef OPTION_XCP
+#include "xcp.h"
+#endif
+
 #ifndef TEMPERATURE_PIN
 #define TEMPERATURE_PIN 21
 #endif
@@ -153,16 +157,16 @@ static void scanSensors(void)
     }
 }
 
-static void temperatureTask(void *parameter)
+static void tempTask(void *parameter)
 {
     (void)parameter;
 
-    printf("temperatureTask started\n");
+    printf("tempTask started\n");
 
     scanSensors();
-    TickType_t lastScanTime = xTaskGetTickCount();
+    TickType_t lastScanTime, lastWakeTime;
+    lastScanTime = lastWakeTime = xTaskGetTickCount();
 
-    TickType_t lastWakeTime = xTaskGetTickCount();
     for (;;)
     {
         // Look for missing sensors now and then, between conversions
@@ -202,6 +206,20 @@ static void temperatureTask(void *parameter)
             latestTemperature[i] = celsius;
         }
 
+        // Trigger a XCP measurement to capture when actually new temperatur values arrive
+        // Measure the first 2 temperature sensors found as indivual values and the complete array
+#ifdef OPTION_XCP
+        {
+            float temperature1 = latestTemperature[0];
+            float temperature2 = latestTemperature[1];
+            static uint32_t counter = 0;
+            counter++;
+            XCP_UNIT(temperature1, "DegC");
+            XCP_UNIT(temperature2, "DegC");
+            DaqCreateAndTriggerEventCapture(tempTask, counter, temperature1, temperature2);
+        }
+#endif
+
         xTaskDelayUntil(&lastWakeTime, pdMS_TO_TICKS(TEMPERATURE_PERIOD_MS));
     }
 }
@@ -212,7 +230,7 @@ bool temperatureInit(void)
     {
         latestTemperature[i] = NAN;
     }
-    if (xTaskCreate(temperatureTask, "temperature", TEMPERATURE_TASK_STACK_SIZE, nullptr, TEMPERATURE_TASK_PRIORITY, nullptr) != pdPASS)
+    if (xTaskCreate(tempTask, "temperature", TEMPERATURE_TASK_STACK_SIZE, nullptr, TEMPERATURE_TASK_PRIORITY, nullptr) != pdPASS)
     {
         printf("Failed to create temperature task\n");
         return false;

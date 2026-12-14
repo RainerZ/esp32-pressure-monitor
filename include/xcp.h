@@ -19,78 +19,14 @@
 
 #ifdef OPTION_XCP
 
-// The libxcplite C++ API, which defines XCP_COMMENT, XCP_UNIT, CalSegDeclRef,
-// DaqCreateEvent, DaqTriggerEvent, DaqCreateAndTriggerEvent and
-// xcp_get_frame_addr used by the application.
+// The libxcplite C++ API, which defines the macros XCP_COMMENT, XCP_UNIT
+// CalSegDeclRef, DaqCreateEvent, DaqTriggerEvent, DaqCreateAndTriggerEvent, DaqCreateAndTriggerEventCapture, ...
 #include "xcplib.hpp"
 
-// Human-readable part of the EPK; bump for a release. extra_script.py appends a
-// hash of the build inputs, so the EPK changes whenever addresses can have
-// moved. See the EPK section in README.md.
-#define XCP_PROJECT_VERSION "V300"
-
-#else
-
-//----------------------------------------------------------------------------------------------------
-// No-op instrumentation for builds without XCP
-
-// static_assert rather than an empty expansion, so the trailing semicolon at
-// file scope is consumed by a real declaration.
-#define XCP_COMMENT(name, comment) static_assert(true, "")
-#define XCP_UNIT(name, unit) static_assert(true, "")
-#define XCP_LIMITS(name, min, max) static_assert(true, "")
-#define XCP_READ_WRITE(name) static_assert(true, "")
-
-#define DaqCreateEvent(name) \
-  do                         \
-  {                          \
-  } while (0)
-#define DaqTriggerEvent(name) \
-  do                          \
-  {                           \
-  } while (0)
-#define DaqCreateAndTriggerEvent(name) \
-  do                                   \
-  {                                    \
-  } while (0)
-
-#define xcp_get_frame_addr() ((void *)0)
-
-// Stands in for a calibration segment. Without XCP nothing can modify the
-// parameters, so the tasks read the default page directly and no locking is
-// needed. The lock()/operator-> shape matches the real handle, so the task code
-// does not change.
-template <typename T>
-class XcpCalSegStub
-{
-public:
-  explicit XcpCalSegStub(const T &data) : _data(data) {}
-
-  class Guard
-  {
-  public:
-    explicit Guard(const T &data) : _data(data) {}
-    const T *operator->() const { return &_data; }
-    const T &operator*() const { return _data; }
-
-  private:
-    const T &_data;
-  };
-
-  Guard lock() const { return Guard(_data); }
-
-private:
-  const T &_data;
-};
-
-#define CalSegDeclRef(name, handle) static const XcpCalSegStub<struct name> handle(name)
-
-#endif // OPTION_XCP
-
-//----------------------------------------------------------------------------------------------------
-// Interface, available in both builds
-
-#ifdef OPTION_XCP
+// Human-readable part of the EPK; bump for a release.
+// extra_script.py appends a hash of the build inputs, so the EPK changes whenever addresses can have moved. S
+// See the EPK section in README.md.
+#define XCP_PROJECT_VERSION "V400"
 
 // Start the XCP server: publish the EPK, initialize the protocol layer, install
 // the high resolution DAQ clock and start the Ethernet server. Call once, after
@@ -106,8 +42,13 @@ const char *xcpStatusText(void);
 
 #else
 
-inline bool xcpInit(void) { return true; }
-inline const char *xcpEpk(void) { return "no-xcp"; }
-inline const char *xcpStatusText(void) { return nullptr; }
+//----------------------------------------------------------------------------------------------------
+// No-op instrumentation for builds without XCP
+
+// static_assert rather than an empty expansion, so the trailing semicolon at file scope is consumed by a real declaration.
+#define XCP_COMMENT(name, comment) static_assert(true, "")
+#define XCP_UNIT(name, unit) static_assert(true, "")
+#define XCP_LIMITS(name, min, max) static_assert(true, "")
+#define XCP_READ_WRITE(name) static_assert(true, "")
 
 #endif

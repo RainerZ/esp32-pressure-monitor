@@ -105,75 +105,6 @@ pio run --target upload
 pio device monitor                 # note the IP address the board reports and fill in below
 ```
 
-Start a measurement with the XCPlite xcpclient tool - just the pressure variable, write values to a csv file.  
-xcpclient works with ELF or A2L files.  
-
-
-```bash
-xcpclient --udp --dest-addr 192.168.0.ESP  --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --default-event slowTask --mea '^pressure$' --csv pressure_monitor.csv
-```
-
-
-Generate the A2L file from the firmware ELF:
-
-```bash
-xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --a2l pressure_monitor.a2l --embed-aml  --default-event=slowTask
-```
-
-Start a test measurement with xcpclient and the generated A2L file and print pressure values to terminal
-
-```bash
-xcpclient --udp --dest-addr 192.168.0.ESP --a2l pressure_monitor.a2l --default-event=slowTask  --mea '^pressure$'
-
-```
-
-
-### Getting xcpclient
-
-`xcpclient` is a simple command line XCP client from [XCPlite](https://github.com/RainerZ/XCPlite).
-This project uses it for two jobs: generating the A2L from the firmware ELF, and recording measurements to CSV. Note that xcpclient is not a generic A2L creator tool, it works with XCPlite only.  
-
-xcpclient is a Rust program, so you need a Rust toolchain (**1.85 or newer**; install from [rustup.rs](https://rustup.rs)):
-
-```bash
-git clone https://github.com/RainerZ/XCPlite
-cargo install --path XCPlite/tools/xcpclient
-xcpclient --version
-```
-
-`cargo install` puts the binary in `~/.cargo/bin`, which rustup adds to your `PATH`.  
-
-For the full option reference see [tools/xcpclient/README.md](https://github.com/RainerZ/XCPlite/blob/V2.1.10/tools/xcpclient/README.md).
-
-
-
-## Measurement and calibration
-
-Measurements, all observable over XCP:
-
-| Signal | Unit | Description |
-|---|---|---|
-| `pressure_raw` | bar | Calibrated pressure, updated in `slowTask` at task rate |
-| `pressure_filtered` | bar | Mean pressure over the last publish interval — the value sent to MQTT |
-| `pressure_filtered_samples` | | Number of samples averaged into `pressure_filtered` |
-| `pressure_sensor_voltage` | V | Raw shunt voltage on AIN1 |
-| `temperature1` | degC | DS18B20 sensor 1 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
-| `temperature2` | degC | DS18B20 sensor 2 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
-| `fastTaskOverruns`, `slowTaskOverruns` | | Deadline misses, non-zero when a period is set too aggressively |
-
-Calibration parameters in the `parameters` segment, writable live over XCP:
-
-| Parameter | Unit | Default |
-|---|---|---|
-| `fast_task_period_ms` | ms | 1 |
-| `slow_task_period_ms` | ms | 10 |
-| `mqtt_publish_period_ms` | ms | `MQTT_PUBLISH_PERIOD_MS`, default 1000 (clamped to 100 … 3600000) |
-| `sensor_voltage_point1` / `pressure_point1` | V / bar | 0.58775 / 0.0 |
-| `sensor_voltage_point2` / `pressure_point2` | V / bar | 2.99895 / 10.0 |
-
-The two calibration points define a straight line; values between and outside them are interpolated and extrapolated. If both voltage points are equal, the calibration is degenerate and `pressure_raw` is set to `NaN`.
-
-Calibration segments are accessed through a lock that uses atomics only, with no blocking mutex held, so XCP can rewrite parameters without disturbing task timing.
 
 
 ## Configuration
@@ -227,7 +158,7 @@ The display shows the measurement:
 The page is redrawn at most once per `DISPLAY_PERIOD_MS` (default 1000), which is what keeps the digits readable. Each field is drawn with an opaque background in a fixed-width format and skipped when its text has not changed, so there is no clear-then-redraw flash.
 
 
-### MQTT
+## MQTT
 
 XCP and MQTT deliberately carry different things. XCP exposes the **raw** `pressure` at task rate for real-time analysis; MQTT carries the **mean** over the publish interval, so a once-per-second subscriber gets a filtered value rather than an arbitrary instantaneous sample.
 
@@ -284,11 +215,94 @@ build_flags =
     -DMQTT_DISCOVERY_PREFIX=\"homeassistant\"
 ```
 
-### XCP
+
+
+
+## XCP
 
 Set in `src/pressure_monitor.cpp`: UDP, port `5555`, project name `pressure_monitor`. TCP is not supported by the XCPlite FreeRTOS build.
 
 
+### Quickstart XCP
+
+Start a XCP measurement with the XCPlite xcpclient tool - just the pressure variable, write values to a csv file.  
+xcpclient works with ELF or A2L files.  
+
+
+```bash
+xcpclient --udp --dest-addr 192.168.0.ESP  --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --default-event slowTask --mea '^pressure$' --csv pressure_monitor.csv
+```
+
+
+Generate the A2L file from the firmware ELF:
+
+```bash
+xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --a2l pressure_monitor.a2l --embed-aml  --default-event=slowTask
+```
+
+Start a test measurement with xcpclient and the generated A2L file and print pressure values to terminal
+
+```bash
+xcpclient --udp --dest-addr 192.168.0.ESP --a2l pressure_monitor.a2l --default-event=slowTask  --mea '^pressure$'
+
+```
+
+
+### Getting xcpclient
+
+`xcpclient` is a simple command line XCP client from [XCPlite](https://github.com/RainerZ/XCPlite).
+This project uses it for two jobs: generating the A2L from the firmware ELF, and recording measurements to CSV. Note that xcpclient is not a generic A2L creator tool, it works with XCPlite only.  
+
+xcpclient is a Rust program, so you need a Rust toolchain (**1.85 or newer**; install from [rustup.rs](https://rustup.rs)):
+
+```bash
+git clone https://github.com/RainerZ/XCPlite
+cargo install --path XCPlite/tools/xcpclient
+xcpclient --version
+```
+
+`cargo install` puts the binary in `~/.cargo/bin`, which rustup adds to your `PATH`.  
+
+For the full option reference see [tools/xcpclient/README.md](https://github.com/RainerZ/XCPlite/blob/V2.1.10/tools/xcpclient/README.md).
+
+
+
+## XCP measurement and calibration
+
+Measurements, all observable over XCP:
+
+| Signal | Unit | Description |
+|---|---|---|
+| `pressure_raw` | bar | Calibrated pressure, updated in `slowTask` at task rate |
+| `pressure_filtered` | bar | Mean pressure over the last publish interval — the value sent to MQTT |
+| `pressure_filtered_samples` | | Number of samples averaged into `pressure_filtered` |
+| `pressure_sensor_voltage` | V | Raw shunt voltage on AIN1 |
+| `temperature1` | degC | DS18B20 sensor 1 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
+| `temperature2` | degC | DS18B20 sensor 2 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
+| `fastTaskOverruns`, `slowTaskOverruns` | | Deadline misses, non-zero when a period is set too aggressively |
+
+Calibration parameters in the `parameters` segment, writable live over XCP:
+
+| Parameter | Unit | Default |
+|---|---|---|
+| `fast_task_period_ms` | ms | 1 |
+| `slow_task_period_ms` | ms | 10 |
+| `mqtt_publish_period_ms` | ms | `MQTT_PUBLISH_PERIOD_MS`, default 1000 (clamped to 100 … 3600000) |
+| `sensor_voltage_point1` / `pressure_point1` | V / bar | 0.58775 / 0.0 |
+| `sensor_voltage_point2` / `pressure_point2` | V / bar | 2.99895 / 10.0 |
+
+The two calibration points define a straight line; values between and outside them are interpolated and extrapolated. If both voltage points are equal, the calibration is degenerate and `pressure_raw` is set to `NaN`.
+
+Calibration segments are accessed through a lock that uses atomics only, with no blocking mutex held, so XCP can rewrite parameters without disturbing task timing.
+
+
+### XCP measurement instrumentation options
+
+There are different ways to instrument measurement of variables in global memory, on stack or heap.  
+They differ in impact on the user software.  
+Some make a copy of the variable (capture), some create a pointer to the variable and some access the value directly.
+Variables in registers can not be accessed directly with XCPlite, they need to be captured or referenced, which forces them to stack.  
+ 
 
 ## Project layout
 
