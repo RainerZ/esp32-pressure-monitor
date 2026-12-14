@@ -13,8 +13,7 @@
 
 #include "esp_timer.h"
 
-#include "xcp.h" 
-
+#include "xcp.h"
 
 // Hash of the build inputs, written into $BUILD_DIR by extra_script.py
 #include "epk_generated.h"
@@ -23,13 +22,15 @@
 // Configuration
 
 #define XCP_PROJECT_NAME "pressure_monitor"
-#define XCP_USE_TCP false
 #define XCP_SERVER_PORT 5555
-#define XCP_QUEUE_SIZE 0 // Fixed by OPTION_QUEUE_32_SIZE in xcplib_rtos_cfg.h for the 32 bit FreeRTOS build, this parameter is ignored
-#define XCP_LOG_LEVEL 3  // 3 - Info, 4 - Print XCP commands, 5 - Debug
+#define XCP_LOG_LEVEL 3 // 3 - Info, 4 - Print XCP commands, 5 - Debug
 
-// The EPK identifies this exact build, so a tool can tell whether an A2L still
-// describes the firmware in front of it.
+// Human-readable part of the EPK; bump for a release.
+#define XCP_PROJECT_VERSION "V400"
+
+// The EPK identifies this exact build, so a tool can tell whether an A2L still describes the firmware in front of it.
+// extra_script.py appends a hash of the build inputs, so the EPK changes whenever addresses can have moved. S
+// See the EPK section in README.md.
 #define XCP_EPK XCP_PROJECT_VERSION "-" XCP_EPK_BUILD_ID
 
 // XCP_EPK_MAX_LENGTH is 31 characters plus the terminator. A longer EPK would
@@ -55,17 +56,21 @@ extern "C" uint64_t Clock64_Get(void) { return (uint64_t)esp_timer_get_time(); }
 
 const char *xcpEpk(void) { return XCP_EPK; }
 
-const char *xcpStatusText(void) {
-    if (XcpIsDaqRunning()) {
+const char *xcpStatusText(void)
+{
+    if (XcpIsDaqRunning())
+    {
         return "XCP measuring";
     }
-    if (XcpIsConnected()) {
+    if (XcpIsConnected())
+    {
         return "XCP connected";
     }
     return nullptr;
 }
 
-bool xcpInit(void) {
+bool xcpInit(void)
+{
 
     XcpSetLogLevel(XCP_LOG_LEVEL);
 
@@ -77,7 +82,8 @@ bool xcpInit(void) {
 
     // Initialize XCP protocol layer
     const uint8_t bindAny[4] = {0, 0, 0, 0};
-    if (!XcpInit(XCP_PROJECT_NAME, XCP_EPK, XCP_MODE_LOCAL)) {
+    if (!XcpInit(XCP_PROJECT_NAME, XCP_EPK, XCP_MODE_LOCAL))
+    {
         printf("XcpInit failed\n");
         return false;
     }
@@ -88,7 +94,8 @@ bool xcpInit(void) {
     ApplXcpRegisterIdleCallback(Clock64_Update);
 
     // Initialize XCP Ethernet server
-    if (!XcpEthServerInit(bindAny, XCP_SERVER_PORT, XCP_USE_TCP, XCP_QUEUE_SIZE)) {
+    if (!XcpEthServerInit(bindAny, XCP_SERVER_PORT, false, 0))
+    {
         printf("XcpEthServerInit failed\n");
         return false;
     }

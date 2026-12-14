@@ -95,7 +95,7 @@ The second sensor is wired in parallel to the first: VDD, DQ and GND of both on 
 On the bare TO-92 package, flat side facing you and legs down, the pins are GND, DQ, VDD from left to right. Power the sensor from 3.3 V, not 5 V: DQ is pulled up to VDD and the ESP32 inputs are not 5 V tolerant. Parasite power (VDD tied to GND) is not supported by this firmware. For cables longer than a few meters, use twisted pair for DQ and GND and lower the pull-up to 2.2 kΩ. Another pin can be chosen with `-DTEMPERATURE_PIN=<gpio>`; avoid the strapping pins 0, 3, 45 and 46 and the pins of the LCD.
 
 
-## Quick start
+## Build and upload
 
 Compile
 
@@ -103,6 +103,25 @@ Compile
 cp src/wlan.h.example src/wlan.h   # then edit in your SSID and password
 pio run --target upload
 pio device monitor                 # note the IP address the board reports and fill in below
+```
+
+
+The serial port is set in `platformio.ini`. Find yours with `pio device list`. If upload struggles to enter the bootloader, hold BOOT while the upload starts and release when PlatformIO prints `Connecting...`.
+
+
+
+## Network test
+
+Confirm the board reports an IP address in the serial log, then:
+
+```bash
+ping <esp32-ip>
+```
+
+The XCP server listens on UDP port 5555. A basic connection test:
+
+```bash
+xcpclient --udp --dest-addr 192.168.0.ESP
 ```
 
 
@@ -220,8 +239,21 @@ build_flags =
 
 ## XCP
 
-Set in `src/pressure_monitor.cpp`: UDP, port `5555`, project name `pressure_monitor`. TCP is not supported by the XCPlite FreeRTOS build.
+Configured in `src/xcp.cpp`: UDP, port `5555`, project name `pressure_monitor`. TCP is not supported by the XCPlite FreeRTOS build.
 
+```c
+#define XCP_PROJECT_NAME "pressure_monitor"
+#define XCP_SERVER_PORT 5555
+#define XCP_LOG_LEVEL 3  // 3 - Info, 4 - Print XCP commands, 5 - Debug
+
+// First part of the EPK; bump for a release.
+#define XCP_PROJECT_VERSION "V400"
+
+// The EPK identifies this exact build, so a tool can tell whether an A2L still describes the firmware in front of it.
+// extra_script.py creates a hash of the build inputs (XCP_EPK_BUILD_ID), so the EPK changes whenever addresses can have moved.
+// See the EPK section in README.md.
+#define XCP_EPK XCP_PROJECT_VERSION "-" XCP_EPK_BUILD_ID
+```
 
 ### Quickstart XCP
 
@@ -374,33 +406,6 @@ xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-di
 Expected output: the `fastTask` and `slowTask` events, the `parameters` segment with its eight members, global and static measurements, supported stack variables, the `V100` EPK, and the comments and units from the `xcp_meta` section.
 
 
-
-## Build and upload
-
-```bash
-pio run
-pio run --target upload
-pio device monitor
-```
-
-The serial port is set in `platformio.ini`. Find yours with `pio device list`. If upload struggles to enter the bootloader, hold BOOT while the upload starts and release when PlatformIO prints `Connecting...`.
-
-Raise `XCP_LOG_LEVEL` in `src/pressure_monitor.cpp` for more XCP logging (3 info, 4 XCP commands, 5 debug).
-
-
-## Network test
-
-Confirm the board reports an IP address in the serial log, then:
-
-```bash
-ping <esp32-ip>
-```
-
-The XCP server listens on UDP port 5555. A basic connection test:
-
-```bash
-xcpclient --udp --dest-addr 192.168.0.ESP
-```
 
 
 

@@ -23,11 +23,6 @@
 // CalSegDeclRef, DaqCreateEvent, DaqTriggerEvent, DaqCreateAndTriggerEvent, DaqCreateAndTriggerEventCapture, ...
 #include "xcplib.hpp"
 
-// Human-readable part of the EPK; bump for a release.
-// extra_script.py appends a hash of the build inputs, so the EPK changes whenever addresses can have moved. S
-// See the EPK section in README.md.
-#define XCP_PROJECT_VERSION "V400"
-
 // Start the XCP server: publish the EPK, initialize the protocol layer, install
 // the high resolution DAQ clock and start the Ethernet server. Call once, after
 // the network is up.
