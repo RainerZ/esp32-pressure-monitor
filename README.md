@@ -336,31 +336,6 @@ Some make a copy of the variable (capture), some create a pointer to the variabl
 Variables in registers can not be accessed directly with XCPlite, they need to be captured or referenced, which forces them to stack.  
  
 
-## Project layout
-
-```
-platformio.ini            Build configuration, all options live here
-extra_script.py           Compiles the vendored XCPlite subset
-extra_linker_script.py    ESP-IDF section placement for the XCP metadata
-include/                  Module interfaces
-src/
-  main.cpp                setup() / loop(), startup sequence
-  pressure_monitor.cpp    XCP server, tasks, measurements, calibration
-  analog.cpp              ADS1115
-  temperature.cpp         DS18B20 temperature task (two sensors)
-  display.cpp             T-Display-S3 status page
-  wifi_sta.cpp            WiFi scan and connect
-  mqtt.cpp                MQTT publisher task
-  mqtt_discovery.cpp      Home Assistant MQTT discovery and availability
-  clock64.c               64 bit microsecond DAQ clock
-  wlan.h.example          Template for the gitignored src/wlan.h
-xcplite/                  Vendored XCPlite subset (22 files), see below
-tools/update_xcplite.sh   Refreshes xcplite/ from an XCPlite repository
-docs/HOME_ASSISTANT.md    Mosquitto broker, Home Assistant and Node-RED on a Raspberry Pi
-docs/node-red/            Example Node-RED flows: MQTT data and dashboard
-CANape/                   CANape project
-```
-
 
 
 ## The XCPlite library
@@ -406,6 +381,31 @@ xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-di
 Expected output: the `fastTask` and `slowTask` events, the `parameters` segment with its eight members, global and static measurements, supported stack variables, the `V100` EPK, and the comments and units from the `xcp_meta` section.
 
 
+
+## Project layout
+
+```
+platformio.ini            Build configuration, all options live here
+extra_script.py           Compiles the vendored XCPlite subset
+extra_linker_script.py    ESP-IDF section placement for the XCP metadata
+include/                  Module interfaces
+src/
+  main.cpp                setup() / loop(), startup sequence
+  pressure_monitor.cpp    XCP server, tasks, measurements, calibration
+  analog.cpp              ADS1115
+  temperature.cpp         DS18B20 temperature task (two sensors)
+  display.cpp             T-Display-S3 status page
+  wifi_sta.cpp            WiFi scan and connect
+  mqtt.cpp                MQTT publisher task
+  mqtt_discovery.cpp      Home Assistant MQTT discovery and availability
+  clock64.c               64 bit microsecond DAQ clock
+  wlan.h.example          Template for the gitignored src/wlan.h
+xcplite/                  Vendored XCPlite subset (22 files), see below
+tools/update_xcplite.sh   Refreshes xcplite/ from an XCPlite repository
+docs/HOME_ASSISTANT.md    Mosquitto broker, Home Assistant and Node-RED on a Raspberry Pi
+docs/node-red/            Example Node-RED flows: MQTT data and dashboard
+CANape/                   CANape project
+```
 
 
 
