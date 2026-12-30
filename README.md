@@ -3,12 +3,12 @@
 A pressure monitoring node for the ESP32-S3. 
 It reads a pressure sensor through an ADS1115, applies a two-point calibration, and serves the result two ways:
 
-- **MQTT** — a JSON snapshot published once per second, for logging and dashboards. Supports Home Assistent auto discovery.
+- **MQTT** — a JSON snapshot published every 10 seconds by default, for logging and dashboards. Supports Home Assistent auto discovery.
 - **XCP on Ethernet** — the same signals observable in real time at task rate (down to 1 ms) with a XCP tool.
 
-That combination is the point of the project: MQTT gives you the slow, cheap, always-on data stream, while XCP lets you connect at any moment and watch the raw signal at full rate without changing the firmware or restarting anything. So XCP allows you to observe transient pressure peaks in the pipe system, caused by opening and closing taps and valves or pressure peaks from the outside. You may run the XCP measurement as long as needed, but it produces a lot of data.  
-MQTT can record long term pressure changes in your home automation system.  
-Longer term, slow sampling rate pressure monitoring is usefull to check that pressure regulators, volume expansion tanks and overpressure valves are functional.  
+That combination is the point of the project: MQTT gives you the slow, cheap, always-on data stream, while XCP lets you connect at any moment and watch the raw signal at full rate without changing the firmware or restarting anything.  
+XCP high sampling rate measurements allows you to observe transient pressure peaks in the pipe system, caused by opening and closing taps and valves or pressure peaks from the outside.    
+MQTT long term, slow sampling rate pressure monitoring is usefull to check that pressure regulators, volume expansion tanks and overpressure valves are functional.  
 
 Derived from the `freertos_esp32_demo` example of [XCPlite](https://github.com/RainerZ/XCPlite).
 
@@ -106,6 +106,8 @@ pio device monitor                 # note the IP address the board reports and f
 ```
 
 
+The PlatformIO platform is pinned to `espressif32@9.0.0` (Arduino core 4.0, ESP-IDF 6.1), because `extra_linker_script.py` depends on the linker script layout of that release.
+
 The serial port is set in `platformio.ini`. Find yours with `pio device list`. If upload struggles to enter the bootloader, hold BOOT while the upload starts and release when PlatformIO prints `Connecting...`.
 
 
@@ -179,28 +181,26 @@ The page is redrawn at most once per `DISPLAY_PERIOD_MS` (default 1000), which i
 
 ## MQTT
 
-XCP and MQTT deliberately carry different things. XCP exposes the **raw** `pressure` at task rate for real-time analysis; MQTT carries the **mean** over the publish interval, so a once-per-second subscriber gets a filtered value rather than an arbitrary instantaneous sample.
+XCP and MQTT deliberately carry different things. XCP exposes the **raw** sensor voltage at `fastTask` rate for real-time analysis; MQTT carries the **mean** over the publish period, so a subscriber gets a value that represents the whole period rather than an arbitrary instantaneous sample.
 
-`slowTask` accumulates every valid `pressure` sample and, once the interval elapses, divides by the sample count, stores the result in `pressure_filtered` and hands it to the publisher task. At the 10 ms default that averages about 100 samples per second, which resolves well below one ADS1115 quantization step: raw readings jump between discrete LSB values, while the filtered output moves smoothly in the fifth decimal.
+`fastTask` accumulates every valid pressure sample. In each cycle `slowTask` takes the accumulated samples, divides their sum by their count and stores the result in `pressure_filtered`. With the default periods of 10 ms and 200 ms that is a mean of 20 samples. The two tasks may run on different cores, so the samples are handed over in a critical section and none is lost or counted twice.
 
-The accumulator is a `double`. A long calibrated interval can gather tens of thousands of samples, and one software `double` add per task cycle is far below the noise floor of the task timing.
+`slowTask` also adds these samples up over the publish period. Once it elapses, their mean is stored in `pressure_mean` and handed to the publisher task: with the default period of 10 s a mean of 1000 samples. The smallest and largest single sample of the period are published with it, as `pressure_min` and `pressure_max`, so a short pressure peak stays visible although the mean smooths it; use XCP to see its shape. The publish period, which is also the averaging window, is an XCP **calibration parameter** (`parameters.mqtt_publish_period_ms`), so you can retune it live over XCP without reflashing. It is clamped to 1000 … 3600000 ms.
 
-The averaging window and the publish period are the same value, and it is an XCP **calibration parameter** (`parameters.mqtt_publish_period_ms`), so you can retune it live over XCP without reflashing. It is clamped to 100 … 3600000 ms.
-
-The power-on value is still a build flag, `MQTT_PUBLISH_PERIOD_MS`: it sets the calibration *default/reference page*, which is what the node starts with and what XCP tools show as the reference value. XCP changes on the working page override it until the next reset — this build has no persistence, so a calibrated value is not retained across a power cycle. A `static_assert` rejects a build flag outside the clamp range, so the startup value can never silently disagree with the A2L.
+The power-on value is still a build flag, `MQTT_PUBLISH_PERIOD_MS`: it sets the calibration *default/reference page*, which is what the node starts with and what XCP tools show as the reference value. XCP changes on the working page override it until the next reset — this build has no persistence, so a calibrated value is not retained across a power cycle. A build flag outside the range is clamped in the same way.
 
 With `OPTION_TEMPERATUR` the payload also carries `temperature` and `temperature2` in °C. Each is the latest DS18B20 conversion, not a mean: a 12 bit conversion takes 750 ms, so the sensor delivers one value per second anyway. A separate low priority task owns the 1-Wire bus and the measurement tasks only copy its last result, so the slow conversion never stalls `slowTask`. Bit-banged 1-Wire disables interrupts for about 70 µs per bit, which shows up as small task jitter once per second while the result is read. The task looks for missing sensors every 5 s, so one that is plugged in later or reconnected is picked up; until then its value is `null`.
 
 A value that is not available is published as JSON `null` rather than a bare `nan`, which strict parsers reject.
 
-The slow task never performs network operations: it formats a JSON snapshot into a one-element mailbox, and a separate low priority task owns the broker connection, reconnection, and publishing, always sending the newest queued value. Nothing is published while every sample in an interval is `NaN`.
+The slow task never performs network operations: it formats a JSON snapshot into a one-element mailbox, and a separate low priority task owns the broker connection, reconnection, and publishing, always sending the newest queued value. When an interval has no valid sample, the pressure values are published as `null`.
 
 Defaults:
 
 - Broker `x.ESP.ESP.ESP:1883` (set in `platformio.ini`)
 - Topic `pressure_monitor/measurement`
-- Payload `{"pressure":1.096658}`, with `OPTION_TEMPERATUR` `{"pressure":1.096658,"temperature":21.375000,"temperature2":21.125000}`
-- Publish period 1000 ms, adjustable over XCP
+- Payload `{"pressure":1.096658,"pressure_min":1.092310,"pressure_max":1.101455}`, with `OPTION_TEMPERATUR` followed by `"temperature":21.375000,"temperature2":21.125000`
+- Publish period 10000 ms, adjustable over XCP
 - With `OPTION_MQTT_DISCOVERY`: availability topic `pressure_monitor/status` (`online` / `offline`, retained)
 
 Override with build flags:
@@ -211,21 +211,21 @@ build_flags =
     -DMQTT_BROKER_PORT=1883
     -DMQTT_TOPIC=\"pressure_monitor/measurement\"
     -DMQTT_PAYLOAD_MAX_LENGTH=160
-    -DMQTT_PUBLISH_PERIOD_MS=1000
+    -DMQTT_PUBLISH_PERIOD_MS=10000
 ```
 
 For a broker requiring authentication, define both `MQTT_USERNAME` and `MQTT_PASSWORD`. This project uses unencrypted MQTT; TLS is out of scope.
 
 #### Home Assistant discovery
 
-With `OPTION_MQTT_DISCOVERY` the node announces itself to Home Assistant as one device, *Pressure monitor*, with the sensor *Pressure*, plus *Temperature* and *Temperature 2* with `OPTION_TEMPERATUR`, so nothing has to be configured on the HA side. [src/mqtt_discovery.cpp](src/mqtt_discovery.cpp) holds all of it; `mqtt.cpp` only calls it at init, after each connect and for received messages.
+With `OPTION_MQTT_DISCOVERY` the node announces itself to Home Assistant as one device, *Pressure monitor*, with the sensors *Pressure*, *Pressure min* and *Pressure max*, plus *Temperature* and *Temperature 2* with `OPTION_TEMPERATUR`, so nothing has to be configured on the HA side. [src/mqtt_discovery.cpp](src/mqtt_discovery.cpp) holds all of it; `mqtt.cpp` only calls it at init, after each connect and for received messages.
 
 - After every connect it publishes a device based discovery message to `homeassistant/device/pressure_monitor_<chip id>/config` and `online` (retained) to the availability topic. The connection carries a last will, so the broker publishes `offline` when the node disappears, and HA shows the sensors as unavailable instead of keeping the last value.
 - Unique ids and the discovery topic are derived from the same chip id as the MQTT client id, so several boards never collide in HA's device list. They still need their own `MQTT_TOPIC` and `MQTT_AVAILABILITY_TOPIC`.
-- The discovery message is about 450 bytes, 950 with both temperature sensors, so PubSubClient's packet buffer is enlarged from 256 to 1536 bytes.
+- The discovery message is about 870 bytes, 1330 with both temperature sensors, so PubSubClient's packet buffer is enlarged from 256 to 1536 bytes.
 - With `OPTION_MQTT_SUBSCRIBE` the node subscribes to `homeassistant/status` and re-announces whenever HA publishes `online` there (its birth message). The config is then not retained, so a retired node leaves nothing behind on the broker. Without it the node only publishes, and the config is retained so that the broker hands it to HA after every HA restart.
 
-Plain MQTT subscribers are unaffected: measurement topic and payload stay the same. See [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md) for the broker and HA setup.
+Plain MQTT subscribers are unaffected: measurement topic and payload stay the same.
 
 ```ini
 build_flags =
@@ -251,18 +251,19 @@ Configured in `src/xcp.cpp`: UDP, port `5555`, project name `pressure_monitor`. 
 
 // The EPK identifies this exact build, so a tool can tell whether an A2L still describes the firmware in front of it.
 // extra_script.py creates a hash of the build inputs (XCP_EPK_BUILD_ID), so the EPK changes whenever addresses can have moved.
-// See the EPK section in README.md.
 #define XCP_EPK XCP_PROJECT_VERSION "-" XCP_EPK_BUILD_ID
 ```
 
 ### Quickstart XCP
 
-Start a XCP measurement with the XCPlite xcpclient tool - just the pressure variable, write values to a csv file.  
+Measure and calibrate with `xcpclient` on the command line, or with XCPview for live plots and recordings.
+
+Start a XCP measurement with the XCPlite xcpclient tool - just the filtered pressure, write values to a csv file.  
 xcpclient works with ELF or A2L files.  
 
 
 ```bash
-xcpclient --udp --dest-addr 192.168.0.ESP  --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --default-event slowTask --mea '^pressure$' --csv pressure_monitor.csv
+xcpclient --udp --dest-addr 192.168.0.ESP  --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --default-event slowTask --mea 'slowTask.pressure_filtered' --csv pressure_monitor.csv
 ```
 
 
@@ -275,8 +276,7 @@ xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-di
 Start a test measurement with xcpclient and the generated A2L file and print pressure values to terminal
 
 ```bash
-xcpclient --udp --dest-addr 192.168.0.ESP --a2l pressure_monitor.a2l --default-event=slowTask  --mea '^pressure$'
-
+xcpclient --udp --dest-addr 192.168.0.ESP --a2l pressure_monitor.a2l --mea 'slowTask.pressure_filtered'
 ```
 
 
@@ -295,35 +295,42 @@ xcpclient --version
 
 `cargo install` puts the binary in `~/.cargo/bin`, which rustup adds to your `PATH`.  
 
-For the full option reference see [tools/xcpclient/README.md](https://github.com/RainerZ/XCPlite/blob/V2.1.10/tools/xcpclient/README.md).
+For the full option reference see [tools/xcpclient/README.md](https://github.com/vectorgrp/XCPlite/blob/V2.5.0/tools/xcpclient/README.md).
 
 
 
 ## XCP measurement and calibration
 
-Measurements, all observable over XCP:
+Local variables of a task are named `<task>.<variable>`. The most useful measurements:
 
 | Signal | Unit | Description |
 |---|---|---|
-| `pressure_raw` | bar | Calibrated pressure, updated in `slowTask` at task rate |
-| `pressure_filtered` | bar | Mean pressure over the last publish interval — the value sent to MQTT |
-| `pressure_filtered_samples` | | Number of samples averaged into `pressure_filtered` |
-| `pressure_sensor_voltage` | V | Raw shunt voltage on AIN1 |
-| `temperature1` | degC | DS18B20 sensor 1 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
-| `temperature2` | degC | DS18B20 sensor 2 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
-| `fastTaskOverruns`, `slowTaskOverruns` | | Deadline misses, non-zero when a period is set too aggressively |
+| `fastTask.pressure_sensor_voltage` | V | Raw shunt voltage on AIN1, at `fastTask` rate |
+| `slowTask.pressure_filtered` | bar | Mean pressure over the last `slowTask` cycle, shown on the display |
+| `slowTask.pressure_mean` | bar | Mean pressure over the last publish period, sent to MQTT as `pressure` (`OPTION_MQTT`) |
+| `slowTask.pressure_min`, `slowTask.pressure_max` | bar | Smallest and largest single sample in the last publish period, sent to MQTT (`OPTION_MQTT`) |
+| `slowTask.pressure_sum`, `slowTask.pressure_samples` | | Sum and number of the samples averaged into `pressure_filtered` |
+| `slowTask.temperature1` | degC | DS18B20 sensor 1 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
+| `slowTask.temperature2` | degC | DS18B20 sensor 2 temperature, `NaN` while it does not answer (`OPTION_TEMPERATUR`) |
+| `fastTask.overruns`, `slowTask.overruns` | | Deadline misses, non-zero when a period is set too aggressively |
+| `fastTask.counter`, `slowTask.counter` | | Cycle counters, wrap around at `counter_max` |
+
+List all of them with `xcpclient --udp --dest-addr 192.168.0.ESP --a2l pressure_monitor.a2l --list-mea .`
 
 Calibration parameters in the `parameters` segment, writable live over XCP:
 
-| Parameter | Unit | Default |
-|---|---|---|
-| `fast_task_period_ms` | ms | 1 |
-| `slow_task_period_ms` | ms | 10 |
-| `mqtt_publish_period_ms` | ms | `MQTT_PUBLISH_PERIOD_MS`, default 1000 (clamped to 100 … 3600000) |
-| `sensor_voltage_point1` / `pressure_point1` | V / bar | 0.58775 / 0.0 |
-| `sensor_voltage_point2` / `pressure_point2` | V / bar | 2.99895 / 10.0 |
+| Parameter | Unit | Default | Range |
+|---|---|---|---|
+| `fast_task_period_ms` | ms | 10 | 1 … 100 |
+| `slow_task_period_ms` | ms | 200 | 1 … 1000 |
+| `mqtt_publish_period_ms` | ms | `MQTT_PUBLISH_PERIOD_MS`, 10000 | 1000 … 3600000 |
+| `counter_max` | | 1000 | |
+| `sensor_voltage_point1` / `pressure_point1` | V / bar | 0.605 / 0.0 | |
+| `sensor_voltage_point2` / `pressure_point2` | V / bar | 3.01 / 10.0 | |
 
-The two calibration points define a straight line; values between and outside them are interpolated and extrapolated. If both voltage points are equal, the calibration is degenerate and `pressure_raw` is set to `NaN`.
+The task periods and the publish period are clamped to their range in the firmware.
+
+The two calibration points define a straight line; values between and outside them are interpolated and extrapolated. If both voltage points are equal, the calibration is degenerate and the samples are ignored.
 
 Calibration segments are accessed through a lock that uses atomics only, with no blocking mutex held, so XCP can rewrite parameters without disturbing task timing.
 
@@ -344,27 +351,27 @@ Variables in registers can not be accessed directly with XCPlite, they need to b
 
 The snapshot is committed to this repository, so a fresh clone builds without fetching anything and without network access. `xcplite/VERSION` records the exact upstream commit it came from.
 
-The current snapshot is XCPlite **2.4.5**.  
+The current snapshot is XCPlite **2.5.0**.  
 
 
-The subset is minimal: all 22 files are opened by the compiler on a real build. It is not a copy of XCPlite — the A2L generator, persistence, shared memory and the 64-bit queue variants are all disabled by the rtos configuration and absent.
+The subset is minimal: all 24 source files are opened by the compiler on a real build. It is not a copy of XCPlite — the A2L generator, persistence, shared memory and the 64-bit queue variants are all disabled by the rtos configuration and absent.
 
 Vendoring rather than submoduling keeps the repository self-contained.
 
 Refresh it with:
 
 ```bash
-tools/update_xcplite.sh                 # reuse the repo and ref in xcplite/VERSION
-tools/update_xcplite.sh --ref dev-2.4.5   # move to another upstream ref
+scripts/update_xcplite.sh                 # reuse the repo and ref in xcplite/VERSION
+scripts/update_xcplite.sh --ref V2.5.0    # move to another upstream ref
 ```
 
 With no arguments the script reuses the repo and ref recorded in `xcplite/VERSION`, so re-running it reproduces the current snapshot. A local path is also a valid `--repo`, which is useful for testing an upstream change before it is pushed:
 
 ```bash
-tools/update_xcplite.sh --repo ~/git/XCPlite-RainerZ --ref dev-2.4.5
+scripts/update_xcplite.sh --repo ~/git/XCPlite-RainerZ --ref <branch>
 ```
 
-The source list is defined twice, in `XCPLITE_SOURCES` in `extra_script.py` and in the manifest in `tools/update_xcplite.sh`. Keep them in sync.
+The source list is defined twice, in `XCPLITE_SOURCES` in `extra_script.py` and in the manifest in `scripts/update_xcplite.sh`. Keep them in sync.
 
 
 ## Offline A2L generation
@@ -378,7 +385,7 @@ xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-di
 `--elf-unit-filter pressure_monitor` restricts the A2L to this application instead of every linked symbol.  
 `--offline --udp --dest-addr` writes the target address into the A2L; without it the A2L defaults to localhost.
 
-Expected output: the `fastTask` and `slowTask` events, the `parameters` segment with its eight members, global and static measurements, supported stack variables, the `V100` EPK, and the comments and units from the `xcp_meta` section.
+Expected output: the `fastTask`, `slowTask`, `mqttTask` and `tempTask` events, the `parameters` segment with its eight members, global and static measurements, supported stack variables, the EPK (`V400-` and the build hash), and the comments and units from the `xcp_meta` section.
 
 
 
@@ -391,20 +398,21 @@ extra_linker_script.py    ESP-IDF section placement for the XCP metadata
 include/                  Module interfaces
 src/
   main.cpp                setup() / loop(), startup sequence
-  pressure_monitor.cpp    XCP server, tasks, measurements, calibration
+  pressure_monitor.cpp    Tasks, measurements, calibration parameters
+  xcp.cpp                 XCP server, EPK, 64 bit microsecond DAQ clock
   analog.cpp              ADS1115
   temperature.cpp         DS18B20 temperature task (two sensors)
   display.cpp             T-Display-S3 status page
   wifi_sta.cpp            WiFi scan and connect
   mqtt.cpp                MQTT publisher task
   mqtt_discovery.cpp      Home Assistant MQTT discovery and availability
-  clock64.c               64 bit microsecond DAQ clock
   wlan.h.example          Template for the gitignored src/wlan.h
-xcplite/                  Vendored XCPlite subset (22 files), see below
-tools/update_xcplite.sh   Refreshes xcplite/ from an XCPlite repository
-docs/HOME_ASSISTANT.md    Mosquitto broker, Home Assistant and Node-RED on a Raspberry Pi
-docs/node-red/            Example Node-RED flows: MQTT data and dashboard
-CANape/                   CANape project
+xcplite/                  Vendored XCPlite subset (24 source files), see above
+scripts/
+  create_a2l.sh           Creates pressure_monitor.a2l from the firmware ELF
+  measure.sh              Test measurement with xcpclient
+  calibrate.sh            Sets the two-point calibration over XCP
+  update_xcplite.sh       Refreshes xcplite/ from an XCPlite repository
 ```
 
 

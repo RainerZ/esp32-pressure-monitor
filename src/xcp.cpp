@@ -26,7 +26,7 @@
 #define XCP_LOG_LEVEL 3 // 3 - Info, 4 - Print XCP commands, 5 - Debug
 
 // Human-readable part of the EPK; bump for a release.
-#define XCP_PROJECT_VERSION "V400"
+#define XCP_PROJECT_VERSION "V410"
 
 // The EPK identifies this exact build, so a tool can tell whether an A2L still describes the firmware in front of it.
 // extra_script.py appends a hash of the build inputs, so the EPK changes whenever addresses can have moved. S

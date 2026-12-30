@@ -1,2 +1,6 @@
-#Vendored XCPlite snapshot.Regenerate with tools / update_xcplite.sh.
-Currently RainerZ / XCPlite / dev - 2.4.5 commit : 9ae9016e2f9cd5c7151c096fb216e315cee21f87 date : 2026 - 12 - 10T11 : 40 : 34 + 01 : 00 subject : test : namelist include and ESP - IDF atomics
+# Vendored XCPlite snapshot. Regenerate with scripts/update_xcplite.sh.
+repo: https://github.com/vectorgrp/XCPlite
+ref: V2.5.0
+commit: 90bccc163ecfaa18b331e27e7039e5e416380704
+date: 2026-12-29T18:32:03+01:00
+subject: V2.5.0 (#183)

@@ -8,10 +8,10 @@
 # the origin and commit in xcplite/VERSION.
 #
 # Usage:
-#   tools/update_xcplite.sh                          # reuse repo+ref from xcplite/VERSION
-#   tools/update_xcplite.sh --ref V2.3.2
-#   tools/update_xcplite.sh --repo https://github.com/RainerZ/XCPlite --ref master
-#   tools/update_xcplite.sh --repo ~/git/XCPlite-RainerZ --ref dev-2.3.2
+#   scripts/update_xcplite.sh                          # reuse repo+ref from xcplite/VERSION
+#   scripts/update_xcplite.sh --ref V2.5.0
+#   scripts/update_xcplite.sh --repo https://github.com/RainerZ/XCPlite --ref master
+#   scripts/update_xcplite.sh --repo ~/git/XCPlite-RainerZ --ref dev-2.3.2
 #
 # A local path is a valid --repo, which is useful for testing an upstream change
 # before it is pushed.
@@ -23,7 +23,7 @@ VENDOR_DIR="${PROJECT_DIR}/xcplite"
 VERSION_FILE="${VENDOR_DIR}/VERSION"
 
 DEFAULT_REPO="https://github.com/vectorgrp/XCPlite"
-DEFAULT_REF="V2.3.2"
+DEFAULT_REF="V2.5.0"
 
 # Public API headers, copied to xcplite/inc/
 # a2l.h / a2l.hpp are deliberately absent: they are only included behind
@@ -142,7 +142,7 @@ for file in "${ROOT_FILES[@]}"; do
 done
 
 cat > "${VERSION_FILE}" <<EOF
-# Vendored XCPlite snapshot. Regenerate with tools/update_xcplite.sh.
+# Vendored XCPlite snapshot. Regenerate with scripts/update_xcplite.sh.
 repo: ${repo}
 ref: ${ref}
 commit: ${commit}

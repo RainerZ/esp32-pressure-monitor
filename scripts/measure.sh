@@ -6,7 +6,7 @@
 TARGET_HOST="192.168.0.154"
 
 # A2L file
-A2LFILE="CANape/pressure_monitor.a2l"
+A2LFILE="pressure_monitor.a2l"
 if [ ! -f "$A2LFILE" ]; then
     echo "❌ FAILED: A2l file $ELFFILE not found"
     exit 1

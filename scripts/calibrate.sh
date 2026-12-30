@@ -6,7 +6,7 @@
 TARGET_HOST="192.168.0.154"
 
 # A2L file
-A2LFILE="CANape/pressure_monitor.a2l"
+A2LFILE="pressure_monitor.a2l"
 if [ ! -f "$A2LFILE" ]; then
     echo "❌ FAILED: A2l file $ELFFILE not found"
     exit 1
@@ -21,7 +21,7 @@ xcpclient --udp --dest-addr 192.168.0.154 --log-level=2 --a2l "$A2LFILE"   --cal
 xcpclient --udp --dest-addr 192.168.0.154 --log-level=2 --a2l "$A2LFILE"   --cal parameters.pressure_point2 10.0
 
 
-xcpclient --udp --dest-addr 192.168.0.154 --log-level=2 --a2l CANape/pressure_monitor.a2l   --list-cal .
+xcpclient --udp --dest-addr 192.168.0.154 --log-level=2 --a2l pressure_monitor.a2l   --list-cal .
 
 
 

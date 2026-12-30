@@ -79,6 +79,9 @@
 // #define OPTION_MTU 8000     // IP MTU; jumbo frames support depends on path MTU in your network
 #define OPTION_SERVER_FORCEFULL_TERMINATION // Don't wait for the rx and tx thread to finish, just terminate them
 
+// Use a CRC-16/CCITT lookup table for a small performance optimization in checksum calculation (kept for compatibility)
+// #define OPTION_CRC16_CCITT_TABLE
+
 //-------------------------------------------------------------------------------
 // Calibration segments management
 
@@ -149,8 +152,8 @@
 // A context is a named identity ("who is executing"), for example a class instance or a worker thread.
 // An event may belong to a context, it is then named <context name>.<event name>.
 // Enables XcpCreateContext, XcpCreateContextEvent, XcpRegisterSpanName and the C++ API in xcplib_context.hpp (xcp::Context, xcp::Scope, DaqSpan, DaqEventCtxVar)
-// (Needs OPTION_DAQ_EVENT_LIST and on-target A2L generation, enabled in the default and the shm configuration only)
-#define OPTION_DAQ_CONTEXT_LIST
+// (Needs OPTION_DAQ_EVENT_LIST and on-target A2L generation, available in the default and the shm configuration only)
+// #define OPTION_DAQ_CONTEXT_LIST
 
 // Maximum number of contexts
 // Needs 16 bytes of memory per context
@@ -196,8 +199,7 @@
 // Enable VLSD DAQ lists (experimental, non-standard XCP extension, see docs/VLSD.md)
 // SET_DAQ_LIST_MODE bit 0x80 switches a DAQ list to variable length mode: its single ODT entry points to a 32 bit length field in front of the object,
 // only the actual length is transferred per event
-// Enabled in the default configuration only
-#define OPTION_DAQ_VLSD
+// #define OPTION_DAQ_VLSD
 
 // Transport layer queue, vectored IO, lockless with variable queue entry size
 // This is the default queue for 64 bit platforms

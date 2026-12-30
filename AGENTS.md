@@ -15,9 +15,9 @@
 - Keep the XCPlite `rtos` configuration: `_FREE_RTOS`,
   `XCPLITE_CONFIGURATION=rtos`, `XCPLIB_CFG_OVERRIDE="xcplib_rtos_cfg.h"`.
 - Never edit files under `xcplite/` by hand. They are a snapshot; change them
-  upstream and re-run `tools/update_xcplite.sh`.
+  upstream and re-run `scripts/update_xcplite.sh`.
 - Keep `XCPLITE_SOURCES` in `extra_script.py` in sync with the manifest in
-  `tools/update_xcplite.sh`.
+  `scripts/update_xcplite.sh`.
 - The manifest is minimal: all 22 files in it are opened by the compiler on a
   real build, verified against the dependency data. After an upstream bump, re-derive the set from the dependency files
   rather than guessing:
@@ -35,9 +35,13 @@
   `xcp_evts` are merged into `.flash.rodata` and are found only through the
   `__start_*` / `__stop_*` boundary symbols. Dropping those symbols breaks event
   ID derivation and therefore A2L generation.
-- ESP-IDF requires `.flash.appdesc` and `.flash.rodata` to be adjacent, and
-  `.flash.rodata`, `xcp_epk` and `xcp_meta` must be exactly contiguous so the
-  image has a single DROM segment. A gap makes the bootloader map only the last
+- `platform` is pinned in `platformio.ini` because `extra_linker_script.py`
+  patches that release's ESP-IDF `sections.ld`, whose layout differs between
+  releases. After changing the version, re-check the markers and boot the board.
+- ESP-IDF requires `.flash.appdesc`, `.flash.rodata` and `.eh_frame` to be
+  adjacent, so `xcp_epk` and `xcp_meta` follow `.flash.tdata`. All of these must
+  be exactly contiguous and precede `.flash.rodata_noload`, so the image has a
+  single DROM segment. A gap makes the bootloader map only the last
   segment and the board resets on every boot. `extra_linker_script.py` pads the
   named sections and asserts contiguity after linking. Do not remove either.
 - Never commit `src/wlan.h` or credentials in build flags.

@@ -3,8 +3,6 @@
 // Shows the current pressure in large digits, and a bar placing the current
 // value on a fixed scale from DISPLAY_BAR_MIN to DISPLAY_BAR_MAX. With
 // OPTION_TEMPERATUR both temperatures are shown in a small line at the bottom.
-// XCP diagnostics deliberately do not appear here; use CANape or xcpclient for
-// those.
 
 #pragma once
 

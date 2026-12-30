@@ -22,11 +22,11 @@ fi
 echo "ELF file $ELFFILE"
 
 # A2L file
-A2LFILE="CANape/pressure_monitor.a2l"
+A2LFILE="pressure_monitor.a2l"
 echo "A2L file $A2LFILE"
 
 # LOG file
-LOGFILE="CANape/pressure_monitor.log"
+LOGFILE="pressure_monitor.log"
 echo "LOG file $LOGFILE"
 
 

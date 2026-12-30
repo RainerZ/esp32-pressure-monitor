@@ -1,7 +1,7 @@
 // Home Assistant MQTT discovery
 //
-// Announces this node as one device with a pressure sensor, plus two temperatures
-// with OPTION_TEMPERATUR, so Home Assistant creates them without any
+// Announces this node as one device with sensors for the mean, minimum and
+// maximum pressure, plus two temperatures with OPTION_TEMPERATUR, so Home Assistant creates them without any
 // configuration on its side. Also
 // maintains an availability topic: "online" (retained) after every connect,
 // and "offline" as the last will the broker publishes when the connection is
@@ -39,7 +39,7 @@
 #define MQTT_AVAILABILITY_OFFLINE "offline"
 
 // PubSubClient's default 256 byte packet buffer is too small for the config
-// message (about 450 bytes, 950 with the two OPTION_TEMPERATUR sensors). The
+// message (about 870 bytes, 1330 with the two OPTION_TEMPERATUR sensors). The
 // buffer holds one whole packet: header, topic and payload.
 #define MQTT_DISCOVERY_BUFFER_SIZE 1536
 

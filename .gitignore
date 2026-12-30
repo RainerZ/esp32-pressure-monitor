@@ -18,5 +18,8 @@ src/wlan.h
 *.csv
 *.mf4
 
+# Log of scripts/create_a2l.sh
+pressure_monitor.log
+
 # Mac
 .DS_Store

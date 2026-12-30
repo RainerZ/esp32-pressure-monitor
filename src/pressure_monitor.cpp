@@ -15,9 +15,7 @@
 
 #include "pressure_monitor.h"
 
-#ifdef OPTION_XCP
-#include "xcp.h"
-#endif
+#include "xcp.h" // Also needed without OPTION_XCP, provides the no-op XCP macros
 
 #ifdef OPTION_DISPLAY
 #include "display.h"
@@ -62,13 +60,16 @@
 static TaskHandle_t fastTaskHandle;
 static TaskHandle_t slowTaskHandle;
 
-// Shared variables (between fastTask (writer) and slowTask (consumer))
-// @@@@ NOTE: should be atomic, but both are 32 bit
-static float pressure_sum = 0.0;
-static uint32_t pressure_samples = 0;
+// Pressure samples accumulated by fastTask, taken and cleared by slowTask
+// The tasks may run on different cores, access these variables only with pressure_accu_mux held
+static portMUX_TYPE pressure_accu_mux = portMUX_INITIALIZER_UNLOCKED;
+static float pressure_accu_sum = 0.0f;
+static uint32_t pressure_accu_samples = 0;
+static float pressure_accu_min = INFINITY;
+static float pressure_accu_max = -INFINITY;
 
 // Global variable can be measured with XCP, but xcpclient needs an event
-// Use a default event to make 'pressure_sum' and 'pressure_sample' available
+// Use a default event to make 'pressure_accu_sum' and 'pressure_accu_samples' available
 // Example:
 //   generate A2L with '--default-event=slowTask':
 //     xcpclient --offline --udp --dest-addr 192.168.0.154 --elf .pio/build/lilygo-t-display-s3/firmware.elf --elf-unit-filter pressure_monitor --a2l pressure_monitor.a2l --embed-aml  --default-event=slowTask
@@ -185,7 +186,7 @@ static void fastTask(void *parameter)
     XCP_COMMENT(pressure_sensor_voltage, "Raw pressure sensor shunt voltage measured on ADS1115 AIN1");
     XCP_UNIT(pressure_sensor_voltage, "V");
 
-    float pressure_raw = 0.0f;
+    float pressure_raw = NAN; // No valid sample yet
     XCP_COMMENT(pressure_raw, "Calibrated pressure unfiltered");
     XCP_UNIT(pressure_raw, "bar");
 #endif
@@ -233,8 +234,18 @@ static void fastTask(void *parameter)
             // Accumulate the pressure samples, slow task calculates average
             if (!isnan(pressure_raw))
             {
-                pressure_sum += pressure_raw;
-                pressure_samples++;
+                portENTER_CRITICAL(&pressure_accu_mux);
+                pressure_accu_sum += pressure_raw;
+                pressure_accu_samples++;
+                if (pressure_raw < pressure_accu_min)
+                {
+                    pressure_accu_min = pressure_raw;
+                }
+                if (pressure_raw > pressure_accu_max)
+                {
+                    pressure_accu_max = pressure_raw;
+                }
+                portEXIT_CRITICAL(&pressure_accu_mux);
             }
 
             // Fast task counter
@@ -248,7 +259,7 @@ static void fastTask(void *parameter)
         // Create the DAQ event 'fastTask'
         // Trigger the DAQ event 'fastTask' and capture the variable (works for stack, no volatile needed)
 #ifdef OPTION_XCP
-        DaqCreateAndTriggerEventCapture(fastTask, pressure_sensor_voltage, overruns, counter);
+        DaqCreateAndTriggerEventCapture(fastTask, pressure_sensor_voltage, pressure_raw, overruns, counter);
 #endif
 
 #ifdef OPTION_IO
@@ -275,6 +286,9 @@ static void slowTask(void *parameter)
     volatile uint16_t counter = 0;
     volatile uint32_t overruns = 0;
 
+    volatile float pressure_sum = 0.0f;
+    volatile uint32_t pressure_samples = 0;
+
     // Temperature measurment values
 #ifdef OPTION_TEMPERATUR
     volatile float temperature1 = NAN;
@@ -293,6 +307,26 @@ static void slowTask(void *parameter)
 #ifdef OPTION_MQTT
     uint32_t mqtt_publish_period_ms = 0;
     TickType_t lastPublishTime = xTaskGetTickCount();
+
+    // Pressure samples accumulated since the last publish
+    // The sum is a double, a long publish period collects more samples than a float can sum up accurately
+    double publish_sum = 0.0;
+    uint32_t publish_samples = 0;
+    float publish_min = INFINITY;
+    float publish_max = -INFINITY;
+
+    // Pressure mean value over the last publish period, the value sent to MQTT
+    volatile float pressure_mean = NAN;
+    XCP_COMMENT(pressure_mean, "Mean pressure over the last MQTT publish period");
+    XCP_UNIT(pressure_mean, "bar");
+
+    // Smallest and largest single pressure sample in the last publish period, sent to MQTT as well
+    volatile float pressure_min = NAN;
+    XCP_COMMENT(pressure_min, "Minimum pressure sample in the last MQTT publish period");
+    XCP_UNIT(pressure_min, "bar");
+    volatile float pressure_max = NAN;
+    XCP_COMMENT(pressure_max, "Maximum pressure sample in the last MQTT publish period");
+    XCP_UNIT(pressure_max, "bar");
 #endif
 
     printf("slowTask started\n");
@@ -332,12 +366,35 @@ static void slowTask(void *parameter)
 
         // Filter the pressure samples from last fast task cycles
 #ifdef OPTION_ANALOG
+        // Take and clear them in one step, so no sample is lost or counted twice
+        portENTER_CRITICAL(&pressure_accu_mux);
+        pressure_sum = pressure_accu_sum;
+        pressure_samples = pressure_accu_samples;
+        pressure_accu_sum = 0.0f;
+        pressure_accu_samples = 0;
+#ifdef OPTION_MQTT
+        if (pressure_accu_min < publish_min)
+        {
+            publish_min = pressure_accu_min;
+        }
+        if (pressure_accu_max > publish_max)
+        {
+            publish_max = pressure_accu_max;
+        }
+#endif
+        pressure_accu_min = INFINITY;
+        pressure_accu_max = -INFINITY;
+        portEXIT_CRITICAL(&pressure_accu_mux);
+
         if (pressure_samples > 0)
         {
             pressure_filtered = (float)(pressure_sum / (double)pressure_samples);
         }
-        pressure_sum = 0.0;
-        pressure_samples = 0;
+
+#ifdef OPTION_MQTT
+        publish_sum += (double)pressure_sum;
+        publish_samples += pressure_samples;
+#endif
 #endif
 
         // Get the temperature channels
@@ -360,8 +417,21 @@ static void slowTask(void *parameter)
         {
             lastPublishTime = now;
 
+            // Mean, minimum and maximum of all samples since the last publish, NAN when there was no valid sample
+            pressure_mean = publish_samples > 0 ? (float)(publish_sum / (double)publish_samples) : NAN;
+            pressure_min = publish_samples > 0 ? publish_min : NAN;
+            pressure_max = publish_samples > 0 ? publish_max : NAN;
+            publish_sum = 0.0;
+            publish_samples = 0;
+            publish_min = INFINITY;
+            publish_max = -INFINITY;
+
             char pressureText[16];
-            formatJsonNumber(pressureText, sizeof(pressureText), pressure_filtered);
+            char pressureMinText[16];
+            char pressureMaxText[16];
+            formatJsonNumber(pressureText, sizeof(pressureText), pressure_mean);
+            formatJsonNumber(pressureMinText, sizeof(pressureMinText), pressure_min);
+            formatJsonNumber(pressureMaxText, sizeof(pressureMaxText), pressure_max);
 
             // Formats and queues only; the publisher task owns all network I/O
 #ifdef OPTION_TEMPERATUR
@@ -370,9 +440,10 @@ static void slowTask(void *parameter)
             char temperature2Text[16];
             formatJsonNumber(temperature1Text, sizeof(temperature1Text), temperature1);
             formatJsonNumber(temperature2Text, sizeof(temperature2Text), temperature2);
-            (void)mqttRequestPublish("{\"pressure\":%s,\"temperature\":%s,\"temperature2\":%s}", pressureText, temperature1Text, temperature2Text);
+            (void)mqttRequestPublish("{\"pressure\":%s,\"pressure_min\":%s,\"pressure_max\":%s,\"temperature\":%s,\"temperature2\":%s}", pressureText, pressureMinText, pressureMaxText,
+                                     temperature1Text, temperature2Text);
 #else
-            (void)mqttRequestPublish("{\"pressure\":%s}", pressureText);
+            (void)mqttRequestPublish("{\"pressure\":%s,\"pressure_min\":%s,\"pressure_max\":%s}", pressureText, pressureMinText, pressureMaxText);
 #endif
         } // MQTT publish
 #endif

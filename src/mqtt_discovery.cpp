@@ -40,6 +40,8 @@ static const char CONFIG_FORMAT[] =
     "\"o\":{\"name\":\"esp32-pressure-monitor\"},"
     "\"stat_t\":\"%s\",\"avty_t\":\"%s\","
     "\"cmps\":{" SENSOR_COMPONENT("pressure", "Pressure", "pressure", "bar", 3)
+        "," SENSOR_COMPONENT("pressure_min", "Pressure min", "pressure", "bar", 3)
+        "," SENSOR_COMPONENT("pressure_max", "Pressure max", "pressure", "bar", 3)
 #ifdef OPTION_TEMPERATUR
         "," SENSOR_COMPONENT("temperature", "Temperature", "temperature", "\\u00b0C", 1)
         "," SENSOR_COMPONENT("temperature2", "Temperature 2", "temperature", "\\u00b0C", 1)
@@ -71,7 +73,7 @@ bool mqttDiscoveryInit(PubSubClient &client, const char *stateTopic)
     snprintf(nodeId, sizeof(nodeId), "pressure_monitor_%06llX", static_cast<unsigned long long>(chipId & 0xFFFFFFULL));
     snprintf(configTopic, sizeof(configTopic), MQTT_DISCOVERY_PREFIX "/device/%s/config", nodeId);
 
-    const int length = snprintf(configPayload, sizeof(configPayload), CONFIG_FORMAT, nodeId, MQTT_DISCOVERY_DEVICE_NAME, stateTopic, MQTT_AVAILABILITY_TOPIC, nodeId
+    const int length = snprintf(configPayload, sizeof(configPayload), CONFIG_FORMAT, nodeId, MQTT_DISCOVERY_DEVICE_NAME, stateTopic, MQTT_AVAILABILITY_TOPIC, nodeId, nodeId, nodeId
 #ifdef OPTION_TEMPERATUR
                                 ,
                                 nodeId, nodeId

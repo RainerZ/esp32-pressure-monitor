@@ -25,11 +25,14 @@ generated_sections = build_dir / "sections.ld"
 # Generate a project-local shadow of sections.ld which collects XCPlite's
 # runtime descriptors inside .flash.rodata and keeps named build metadata
 # adjacent in the same mapped flash region.
+#
+# The LIBPATH entries contain unexpanded SCons variables, the memory type
+# directory (qio_opi, ...) among them, so each one has to go through env.subst().
 source_sections = next(
     (
-        Path(path) / "sections.ld"
-        for path in env["LIBPATH"]
-        if (Path(path) / "sections.ld").is_file() and (Path(path) / "sections.ld") != generated_sections
+        path / "sections.ld"
+        for path in (Path(env.subst(str(entry))) for entry in env["LIBPATH"])
+        if (path / "sections.ld").is_file() and (path / "sections.ld") != generated_sections
     ),
     None,
 )
@@ -45,9 +48,14 @@ xcp_sections = """    __start_xcp_cals = ABSOLUTE(.);
     __stop_xcp_evts = ABSOLUTE(.);
 """
 
-# xcpclient finds these sections by name when reading the ELF. Place them
-# immediately after .flash.rodata so they remain in the same mapped flash
-# region while retaining their individual ELF section identities.
+# xcpclient finds these sections by name when reading the ELF. Place them after
+# .flash.tdata, the last loaded section of the mapped flash region, so they stay
+# in that region while retaining their individual ELF section identities.
+#
+# They can not go directly after .flash.rodata: ESP-IDF 6 asserts that
+# .flash.appdesc, .flash.rodata and .eh_frame are adjacent. They must precede
+# .flash.rodata_noload, which defines _rodata_reserved_end, the end of the
+# flash range the MMU driver treats as in use.
 #
 # The trailing ALIGN(8) inside each output section is load bearing. esptool
 # only merges ELF sections into one image segment when they are contiguous.
@@ -56,7 +64,7 @@ xcp_sections = """    __start_xcp_cals = ABSOLUTE(.);
 # segments. The ESP-IDF bootloader then maps only the last of them and the
 # application crashes immediately on boot:
 #   E boot: Image contains multiple DROM segments. Only the last one will be mapped.
-named_sections_marker = "  _flash_rodata_align = ALIGNOF(.flash.rodata);\n"
+named_sections_marker = "  _tls_section_alignment = ALIGNOF(.flash.tdata);\n"
 named_sections = ""
 if has_define("OPTION_XCP"):
     named_sections = """  xcp_epk : ALIGN(1)
@@ -91,7 +99,7 @@ env.Depends("$BUILD_DIR/${PROGNAME}.elf", str(generated_sections))
 # The gap that this script must not reintroduce is invisible until the board
 # fails to boot, so assert contiguity on every build. Sections are read straight
 # out of the ELF, which avoids depending on a toolchain binary being on PATH.
-DROM_SECTIONS = [".flash.appdesc", ".flash.rodata"]
+DROM_SECTIONS = [".flash.appdesc", ".flash.rodata", ".eh_frame", ".flash.tdata"]
 if has_define("OPTION_XCP"):
     DROM_SECTIONS.extend(["xcp_epk", "xcp_meta"])
 

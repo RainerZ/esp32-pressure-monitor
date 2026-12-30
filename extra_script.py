@@ -2,7 +2,7 @@
 # its headers on the include path.
 #
 # Keep XCPLITE_SOURCES in sync with the .c files copied by
-# tools/update_xcplite.sh.
+# scripts/update_xcplite.sh.
 
 import hashlib
 from pathlib import Path
@@ -50,7 +50,7 @@ xcp_enabled = has_define("OPTION_XCP")
 
 if xcp_enabled:
     if not xcplite_src.is_dir():
-        raise RuntimeError(f"Vendored XCPlite sources not found at {xcplite_src}. Run tools/update_xcplite.sh")
+        raise RuntimeError(f"Vendored XCPlite sources not found at {xcplite_src}. Run scripts/update_xcplite.sh")
 
     env.Append(CPPPATH=[str(xcplite_inc), str(xcplite_src)])
 
@@ -80,7 +80,7 @@ else:
 # ----------------------------------------------------------------------------
 # EPK build identifier
 #
-# The EPK is the version string CANape and xcpclient use to decide whether an
+# The EPK is the version string XCP tools use to decide whether an
 # A2L still matches the firmware. XcpCreateEpk() places it in the xcp_epk
 # section, so it must be a string literal:
 #
